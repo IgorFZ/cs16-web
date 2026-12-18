@@ -128,7 +128,20 @@ if ! grep -qE "^[[:space:]]*IP:[[:space:]]*$IP([[:space:]]|\$)" docker-compose.y
   CHANGED=1
 fi
 
-if ! docker compose up -d --build ${CHANGED:+--force-recreate}; then
+USE_CADDY="${CS16_USE_CADDY:-true}"
+case "$USE_CADDY" in
+  false|FALSE|0|no|NO)
+    COMPOSE_ARGS=()
+    CHECK_SVCS=(cs16-auth cs16-proxy)
+    docker compose --profile caddy rm -sf caddy >/dev/null 2>&1 || true
+    ;;
+  *)
+    COMPOSE_ARGS=(--profile caddy)
+    CHECK_SVCS=(cs16-auth cs16-proxy cs16-caddy)
+    ;;
+esac
+
+if ! docker compose "${COMPOSE_ARGS[@]}" up -d --build ${CHANGED:+--force-recreate}; then
   echo "✗ docker compose up failed."; exit 1
 fi
 
@@ -145,7 +158,7 @@ until docker logs cs16-web --since "$STARTED" 2>&1 | grep -q "server started"; d
   sleep 1
 done
 
-for svc in cs16-auth cs16-proxy cs16-caddy; do
+for svc in "${CHECK_SVCS[@]}"; do
   if [ "$(docker inspect -f '{{.State.Running}}' "$svc" 2>/dev/null)" != "true" ]; then
     echo "✗ $svc is not running — recent logs:"; docker logs --tail 30 "$svc" 2>&1; exit 1
   fi
@@ -156,6 +169,9 @@ echo "  ✅ Server is up!"
 echo ""
 echo "  WebRTC Public IP : $IP (TCP/UDP 27018)"
 echo "  Domain (HTTPS)   : https://$CS16_DOMAIN"
+if [ "${#COMPOSE_ARGS[@]}" -eq 0 ]; then
+  echo "  Local HTTP Proxy : http://127.0.0.1:${CS16_PROXY_PORT:-27016} (Caddy disabled; use VPS proxy)"
+fi
 echo "  Portal Redirect  : $PORTAL_URL"
 echo ""
 echo "  Open the game via your portal's Jogos tab."
