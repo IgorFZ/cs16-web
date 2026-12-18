@@ -126,19 +126,45 @@
                 }, 0);
             }
 
-            function build() {
-                if (!document.body || document.getElementById('cs-mapbtn')) return;
+            function sendChatCmd(cmd) {
+                var x = window.__xash;
+                if (x && x.Cmd_ExecuteString) {
+                    x.Cmd_ExecuteString('say ' + cmd);
+                }
+                var canvas = document.getElementById('canvas');
+                if (canvas) {
+                    try { canvas.focus(); } catch (e) {}
+                }
+            }
 
-                var btn = document.createElement('button');
-                btn.id = 'cs-mapbtn';
-                btn.textContent = 'Maps';
-                btn.title = 'Choose a map';
+            function build() {
+                if (!document.body || document.getElementById('cs-topbar')) return;
+
+                var bar = document.createElement('div');
+                bar.id = 'cs-topbar';
+                css(bar, { position: 'fixed', top: '10px', left: '50%', transform: 'translateX(-50%)',
+                    zIndex: 2147483646, display: 'none', gap: '8px', alignItems: 'center' });
+
+                function mkPill(id, text, title, onClick) {
+                    var b = document.createElement('button');
+                    b.id = id;
+                    b.textContent = text;
+                    b.title = title;
+                    css(b, { padding: '8px 16px', background: '#000000cc',
+                        color: '#f6b265', border: '1px solid #f6b265', borderRadius: '999px',
+                        font: '600 13px Arial, sans-serif', letterSpacing: '.3px', cursor: 'pointer' });
+                    b.onclick = onClick;
+                    return b;
+                }
+
+                var btn = mkPill('cs-mapbtn', 'Maps', 'Choose a map', openPicker);
                 btn.setAttribute('aria-haspopup', 'dialog');
-                css(btn, { position: 'fixed', top: '10px', left: '50%', transform: 'translateX(-50%)',
-                    zIndex: 2147483646, display: 'none', padding: '8px 18px', background: '#000000cc',
-                    color: '#f6b265', border: '1px solid #f6b265', borderRadius: '999px',
-                    font: '600 13px Arial, sans-serif', letterSpacing: '.3px', cursor: 'pointer' });
-                btn.onclick = openPicker;
+                var skinsBtn = mkPill('cs-skinsbtn', 'Skins (/skins)', 'Open weapon skins menu', function () { sendChatCmd('/skins'); });
+                var xpBtn = mkPill('cs-xpbtn', 'XP (/xp)', 'Check XP & rank', function () { sendChatCmd('/xp'); });
+
+                bar.appendChild(btn);
+                bar.appendChild(skinsBtn);
+                bar.appendChild(xpBtn);
 
                 var overlay = document.createElement('div');
                 overlay.id = 'cs-mapmenu';
@@ -238,28 +264,59 @@
                 panel.appendChild(none);
                 overlay.appendChild(panel);
 
-                document.body.appendChild(btn);
+                document.body.appendChild(bar);
                 document.body.appendChild(overlay);
                 applyHighlight();
             }
 
             function tick() {
                 build(); // re-inject if the engine wiped <body>
-                var btn = document.getElementById('cs-mapbtn');
-                if (!btn) return;
+                var bar = document.getElementById('cs-topbar');
+                if (!bar) return;
                 var running = !!(window.__xash && window.__xash.running);
                 var free = !document.pointerLockElement;
-                // Show the button when the game is running and the mouse is free.
-                // On desktop the player presses Esc (released pointer-lock) to reach
-                // it; on touch there is no pointer-lock so `free` is always true and
-                // the button is simply available while playing.
-                btn.style.display = (running && free) ? 'block' : 'none';
+                bar.style.display = (running && free) ? 'flex' : 'none';
             }
 
             document.addEventListener('pointerlockchange', tick, false);
             setInterval(tick, 800);
             if (document.readyState !== 'loading') build();
             else document.addEventListener('DOMContentLoaded', build);
+        })();
+    </script>
+
+    <script>
+        // ---- Bind in-game nickname to the authenticated portal account ----
+        (function () {
+            function applyAccountNick() {
+                if (!window.__csAuthUser) return;
+                var input = document.getElementById('username');
+                if (input) {
+                    input.value = window.__csAuthUser;
+                    input.readOnly = true;
+                    input.style.opacity = '0.85';
+                }
+                var sub = document.getElementById('cs-auth-badge');
+                if (sub) {
+                    sub.textContent = 'Conta vinculada (XP & Skins): ' + window.__csAuthUser;
+                }
+                try { localStorage.setItem('username', window.__csAuthUser); } catch (e) {}
+            }
+
+            fetch('/api/me', { credentials: 'include' })
+                .then(function (r) { return r.ok ? r.json() : null; })
+                .then(function (me) {
+                    if (!me || !me.username) return;
+                    window.__csAuthUser = me.username;
+                    window.__csAuthRole = me.role || 'user';
+                    applyAccountNick();
+                })
+                .catch(function () {});
+
+            document.addEventListener('DOMContentLoaded', applyAccountNick);
+            window.addEventListener('submit', function (e) {
+                if (e.target && e.target.id === 'form') applyAccountNick();
+            }, true);
         })();
     </script>
 
@@ -720,7 +777,7 @@
 </canvas>
 <form id="form">
     <h1 class="cs-card-title">Counter-Strike 1.6</h1>
-    <p class="cs-card-sub">Play right in your browser — no install. Pick a name and jump in.</p>
+    <p id="cs-auth-badge" class="cs-card-sub">Play right in your browser — no install.</p>
     <label class="cs-field">
         <span>Your name</span>
         <input id="username" type="text" required autofocus autocomplete="off" maxlength="24" placeholder="e.g. Alex"/>

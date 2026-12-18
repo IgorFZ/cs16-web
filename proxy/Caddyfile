@@ -1,0 +1,4 @@
+{$CS16_DOMAIN} {
+    encode zstd gzip
+    reverse_proxy cs16-proxy:27016
+}

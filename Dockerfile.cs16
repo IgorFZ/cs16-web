@@ -1,0 +1,60 @@
+FROM debian:trixie-slim AS addons
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    ca-certificates curl patchelf \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /xash
+
+ARG METAMOD_VERSION="1.21p37-xash3d-git2"
+ARG METAMOD_FILENAME="metamod-$METAMOD_VERSION-linux.tar.gz"
+ARG METAMOD_URL_BASE="https://github.com/ludufre/metamod-p/releases/download/v$METAMOD_VERSION"
+ARG METAMOD_SHA256="a9cb141395b61d16996a90137ae4945054460cf3cc5ed272aff4f44e87a75259"
+
+ARG AMXMODX_VERSION="1.9.0-git5302-xash-git2"
+ARG AMXMODX_FILENAME="amxmodx-$AMXMODX_VERSION-base-linux-gcc.tar.gz"
+ARG AMXMODX_FILENAME_CSTRIKE="amxmodx-$AMXMODX_VERSION-cstrike-linux-gcc.tar.gz"
+ARG AMXMODX_SHA256="75109e227a14434574e1d3aa5faab62bf8ead51ae02823208fde46d6e3434037"
+ARG AMXMODX_SHA256_CSTRIKE="9c0005134498249eea7d3627fa161a0c0c47c80a2ecdb7c45be99d152c85c76c"
+ARG AMXMODX_URL_BASE="https://github.com/ludufre/amxmodx/releases/download/v$AMXMODX_VERSION"
+
+RUN mkdir -p /opt/xash/xashds/cstrike
+
+RUN curl -fsSL -o "$METAMOD_FILENAME" "$METAMOD_URL_BASE/$METAMOD_FILENAME" \
+    && echo "$METAMOD_SHA256  $METAMOD_FILENAME" | sha256sum -c - \
+    && tar -C /opt/xash/xashds/cstrike -zxf "$METAMOD_FILENAME" \
+    && rm -f "$METAMOD_FILENAME"
+
+RUN curl -fsSL -o "$AMXMODX_FILENAME" "$AMXMODX_URL_BASE/$AMXMODX_FILENAME" \
+    && echo "$AMXMODX_SHA256  $AMXMODX_FILENAME" | sha256sum -c - \
+    && tar -C /opt/xash/xashds/cstrike -zxf "$AMXMODX_FILENAME" \
+    && echo 'linux addons/amxmodx/dlls/amxmodx_mm_i386.so' >> /opt/xash/xashds/cstrike/addons/metamod/plugins.ini \
+    && rm -f "$AMXMODX_FILENAME" \
+    && patchelf --clear-execstack /opt/xash/xashds/cstrike/addons/amxmodx/dlls/amxmodx_mm_i386.so
+
+RUN curl -fsSL -o "$AMXMODX_FILENAME_CSTRIKE" "$AMXMODX_URL_BASE/$AMXMODX_FILENAME_CSTRIKE" \
+    && echo "$AMXMODX_SHA256_CSTRIKE  $AMXMODX_FILENAME_CSTRIKE" | sha256sum -c - \
+    && tar -C /opt/xash/xashds/cstrike -zxf "$AMXMODX_FILENAME_CSTRIKE" \
+    && rm -f "$AMXMODX_FILENAME_CSTRIKE"
+
+# Compile custom XP + Skins AMX Mod X plugin
+COPY cstrike/addons/amxmodx/scripting/cs16_skins_xp.sma /opt/xash/xashds/cstrike/addons/amxmodx/scripting/cs16_skins_xp.sma
+COPY cstrike/addons/amxmodx/configs/skins.ini /opt/xash/xashds/cstrike/addons/amxmodx/configs/skins.ini
+RUN cd /opt/xash/xashds/cstrike/addons/amxmodx/scripting \
+    && chmod +x amxxpc \
+    && ./amxxpc cs16_skins_xp.sma -o../plugins/cs16_skins_xp.amxx \
+    && echo "cs16_skins_xp.amxx" >> /opt/xash/xashds/cstrike/addons/amxmodx/configs/plugins.ini
+
+# Base pinned image (keeps exact web/main.js hash compatibility with prepare-client.sh)
+FROM yohimik/cs-web-server@sha256:ce01d36559ae78446baed1032252b87ee9ec639e4f2f2cdbbdcf75d75359a699
+
+COPY --from=addons /opt/xash/xashds/cstrike /xashds/cstrike
+
+USER root
+RUN sed -i -E 's#dlls/cs(_i386)?\.so#addons/metamod/dlls/metamod.so#g' /xashds/cstrike/liblist.gam \
+    && cat /xashds/cstrike/mapcycle.txt >> /xashds/cstrike/addons/amxmodx/configs/maps.ini \
+    && mkdir -p /xashds/cstrike/addons/amxmodx/data/vault \
+    && chown -R xashds:xashds /xashds/cstrike
+USER xashds
+
+WORKDIR /xashds

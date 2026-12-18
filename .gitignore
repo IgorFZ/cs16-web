@@ -11,3 +11,5 @@ web/main.js
 node_modules/
 screenshot.png
 package-lock.json
+.env
+data/

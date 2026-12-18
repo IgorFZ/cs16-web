@@ -2,10 +2,11 @@ name: cs16-web
 
 services:
   cs16-web:
-    # Pinned by digest: the patched web client (web/main.js, web/index.html)
-    # references this image's hashed asset filenames. If you bump the image,
-    # re-run ./prepare-client.sh to regenerate the patched client.
-    image: yohimik/cs-web-server@sha256:ce01d36559ae78446baed1032252b87ee9ec639e4f2f2cdbbdcf75d75359a699
+    # Built from pinned yohimik/cs-web-server@sha256:ce01d365... + Metamod-P + AMX Mod X
+    build:
+      context: .
+      dockerfile: Dockerfile.cs16
+    image: cs16-web-amxx:local
     container_name: cs16-web
     restart: unless-stopped
     platform: linux/386
@@ -15,31 +16,62 @@ services:
       IP: 192.168.1.201
     volumes:
       - "./valve.zip:/xashds/public/valve.zip"
-      # patched in-browser client: map picker + Esc fix + exposed engine handle
+      # patched in-browser client: auto-login username + map/skins picker + Esc fix
       - "./web/index.html:/xashds/public/index.html"
       - "./web/main.js:/xashds/public/assets/main-Sj92UznW.js"
       # server config: full-money arsenal + rcon for the map picker
       - "./cstrike/server.cfg:/xashds/cstrike/server.cfg"
       # custom maps (server side; clients get them from valve.zip)
       - "./custom-maps/cs_mansion.bsp:/xashds/cstrike/maps/cs_mansion.bsp"
-    # 27016 (HTTP page + WebRTC signaling) is published by the proxy below, not
-    # here — the proxy injects caching headers. WebRTC media stays direct on 27018.
+      # custom skins config + models + persistent XP/skins vault
+      - "./cstrike/addons/amxmodx/configs/skins.ini:/xashds/cstrike/addons/amxmodx/configs/skins.ini"
+      - "./custom-skins/models:/xashds/cstrike/models/custom"
+      - "./data/vault:/xashds/cstrike/addons/amxmodx/data/vault"
     expose:
       - "27016"
     ports:
       - "27018:27018"
       - "27018:27018/udp"
 
-  # Reverse proxy: owns public 27016, adds Cache-Control headers the in-image
-  # server can't, and passes the /websocket signaling upgrade through. See
-  # proxy/nginx.conf + docs/PERFORMANCE.md.
+  cs16-auth:
+    build:
+      context: ./auth
+      dockerfile: Dockerfile
+    container_name: cs16-auth
+    restart: unless-stopped
+    env_file:
+      - .env
+    expose:
+      - "3001"
+
   proxy:
     image: nginx:1.29.1-alpine
     container_name: cs16-proxy
     restart: unless-stopped
     depends_on:
       - cs16-web
-    ports:
-      - "27016:27016"
+      - cs16-auth
+    expose:
+      - "27016"
     volumes:
       - "./proxy/nginx.conf:/etc/nginx/nginx.conf:ro"
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: cs16-caddy
+    restart: unless-stopped
+    depends_on:
+      - proxy
+    env_file:
+      - .env
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - "./proxy/Caddyfile:/etc/caddy/Caddyfile:ro"
+      - "caddy_data:/data"
+      - "caddy_config:/config"
+
+volumes:
+  caddy_data:
+  caddy_config:
